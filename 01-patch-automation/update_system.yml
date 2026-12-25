@@ -1,0 +1,29 @@
+---
+- name: Rolling OS-Patching mit automatischer Reboot-Pruefung
+  hosts: all
+  become: true
+  serial: 2
+  tasks:
+    - name: Paketlisten aktualisieren (apt update)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Sicherheits- und Paket-Updates einspielen (safe upgrade)
+      ansible.builtin.apt:
+        upgrade: safe
+        autoremove: true
+        autoclean: true
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Pruefen ob ein Neustart erforderlich ist
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Host bei Bedarf geordnet neu starten
+      ansible.builtin.reboot:
+        reboot_timeout: 120
+        msg: "Geplanter Neustart nach Ansible OS-Patching"
+      when: reboot_required.stat.exists

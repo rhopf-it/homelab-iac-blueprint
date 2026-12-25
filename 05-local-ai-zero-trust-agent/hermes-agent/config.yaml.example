@@ -1,0 +1,71 @@
+# Bereinigte Hermes-Agent Konfiguration (ohne echte Secrets)
+# Zielpfad auf hermes-agent (192.0.2.72): /home/hermes/.hermes/config.yaml
+
+_config_version: 53
+database:
+  journal_mode: wal
+
+model:
+  default: Qwen4
+  provider: litellm
+  base_url: https://litellm.example.com/v1
+  key_env: LITELLM_API_KEY
+  reasoning_effort: none
+
+# Zero-Trust-Isolation: Alle Shell- & Datei-Tools laufen isoliert in hermes-sandbox (192.0.2.73)
+terminal:
+  backend: ssh
+  cwd: /home/hermes/projects
+  ssh_host: 192.0.2.73
+  ssh_user: hermes
+  ssh_port: 22
+  ssh_key: ~/.ssh/id_ed25519
+
+platforms:
+  telegram:
+    enabled: true
+    token: "${TELEGRAM_BOT_TOKEN}"
+
+platform_toolsets:
+  cli: [hermes-cli]
+  telegram: [hermes-telegram]
+
+# Strenge MCP-Allowlist (6 statt 70+ Tools -> ~90 % weniger Schema-Tokens & Least Privilege)
+mcp_servers:
+  home_assistant:
+    command: /home/hermes/.local/bin/uvx
+    args: [ha-mcp]
+    env:
+      HOMEASSISTANT_URL: http://192.0.2.30:8123
+      HOMEASSISTANT_TOKEN: "${HOMEASSISTANT_TOKEN}"
+    tools:
+      include:
+        - ha_get_overview
+        - ha_search
+        - ha_get_state
+        - ha_call_service
+        - ha_list_services
+        - ha_get_history
+      resources: false
+      prompts: false
+
+providers:
+  ollama:
+    name: ollama
+    base_url: http://192.0.2.70:11434/v1
+    # Lokales Ollama prüft keinen Key; OpenAI-kompatible Clients erwarten jedoch einen nicht-leeren String.
+    api_key: "ollama"
+    api_mode: chat_completions
+    model: llama3.1:8b-64k
+    models:
+      qwen2.5-coder:7b-64k: {}
+      llama3.1:8b-64k: {}
+  litellm:
+    name: litellm
+    base_url: https://litellm.example.com/v1
+    key_env: LITELLM_API_KEY
+    api_mode: chat_completions
+    model: Qwen4
+    models:
+      Qwen4: {}
+      DeepSeek-V4-Flash: {}

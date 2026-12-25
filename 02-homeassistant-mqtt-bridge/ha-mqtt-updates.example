@@ -1,0 +1,8 @@
+# Vorlage für /etc/default/ha-mqtt-updates (Rechte: chmod 600, chown ansible:ansible)
+# Wird sowohl vom systemd-Service (EnvironmentFile=) als auch von ha-mqtt-updates.py gelesen.
+
+MQTT_HOST="192.0.2.30"
+MQTT_PORT="1883"
+MQTT_USER="mqttuser"
+MQTT_PASS="CHANGE_ME"
+PVE_SSH_USER="ansible"

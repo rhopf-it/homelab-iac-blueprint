@@ -1,0 +1,31 @@
+# Fokussierter Auszug der relevanten Split-DNS-Sektionen aus /etc/pihole/pihole.toml (Pi-hole v6)
+# Nicht aufgeführte Sektionen entsprechen den Pi-hole-v6-Standardwerten.
+
+[dns]
+  upstreams = [
+    "1.1.1.1",
+    "1.0.0.1"
+  ]
+  bogusPriv = true
+  listeningMode = "LOCAL"
+  localise = true
+
+  # Split-DNS: Interne FQDNs direkt auf den internen Caddy Reverse Proxy (192.0.2.51) auflösen
+  hosts = [
+    "192.0.2.51 vault.homelab.example.com",
+    "192.0.2.51 paperless.homelab.example.com",
+    "192.0.2.51 grafana.homelab.example.com"
+  ]
+
+  # Conditional Forwarding für lokale Reverse-Lookups an das Gateway (192.0.2.1)
+  revServers = [
+    "true,192.0.2.0/24,192.0.2.1,lan"
+  ]
+
+  [dns.domain]
+    name = "lan"
+    local = true
+
+[dhcp]
+  # DHCP bleibt bewusst zentral auf dem Router/Gateway (192.0.2.1)
+  active = false

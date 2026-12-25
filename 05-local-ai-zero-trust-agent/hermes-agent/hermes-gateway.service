@@ -1,0 +1,29 @@
+[Unit]
+Description=Hermes Agent Gateway Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hermes
+Group=hermes
+WorkingDirectory=/home/hermes
+EnvironmentFile=/home/hermes/.hermes/.env
+Environment=HOME=/home/hermes
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/home/hermes/.local/bin
+ExecStart=/home/hermes/.local/bin/hermes gateway
+Restart=always
+RestartSec=5
+
+# systemd-Hardening (Least Privilege)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/home/hermes/.hermes /home/hermes/.cache
+
+[Install]
+WantedBy=multi-user.target

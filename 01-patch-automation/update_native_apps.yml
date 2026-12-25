@@ -1,0 +1,136 @@
+---
+- name: n8n idempotent aktualisieren
+  hosts: n8n
+  become: true
+  tasks:
+    - name: Aktuelle installierte n8n-Version auslesen
+      ansible.builtin.command:
+        cmd: n8n --version
+      register: n8n_current
+      changed_when: false
+
+    - name: Aktuellste stabile n8n-Version von npm abfragen
+      ansible.builtin.uri:
+        url: https://registry.npmjs.org/n8n/latest
+        return_content: true
+      register: n8n_registry
+      changed_when: false
+
+    - name: n8n gezielt auf neue Version aktualisieren
+      ansible.builtin.command:
+        cmd: "npm install -g n8n@{{ n8n_registry.json.version }} --no-audit --no-fund"
+      when: n8n_current.stdout | trim != n8n_registry.json.version
+      notify: Restart n8n
+
+    - name: npm-Cache nach Update bereinigen
+      ansible.builtin.command:
+        cmd: npm cache clean --force
+      when: n8n_current.stdout | trim != n8n_registry.json.version
+      changed_when: false
+
+  handlers:
+    - name: Restart n8n
+      ansible.builtin.systemd:
+        name: n8n
+        state: restarted
+
+- name: Homepage (gethomepage) idempotent aus GitHub-Release bauen
+  hosts: homepage
+  become: true
+  vars:
+    homepage_dir: /opt/homepage
+    homepage_tmp: /tmp/homepage-update
+  tasks:
+    - name: Aktuellstes Homepage-Release von GitHub abfragen
+      ansible.builtin.uri:
+        url: https://api.github.com/repos/gethomepage/homepage/releases/latest
+        headers:
+          Accept: application/vnd.github+json
+        return_content: true
+      register: hp_release
+      changed_when: false
+
+    - name: Installierte Homepage-Version pruefen
+      ansible.builtin.slurp:
+        src: "{{ homepage_dir }}/.version"
+      register: hp_version_file
+      failed_when: false
+
+    - name: Ziel- und Ist-Version berechnen
+      ansible.builtin.set_fact:
+        hp_latest: "{{ hp_release.json.tag_name | trim }}"
+        hp_current: "{{ (hp_version_file.content | b64decode | trim) if (hp_version_file.content is defined) else 'none' }}"
+
+    - name: Homepage sichern, aktualisieren und neu bauen
+      when: hp_latest != '' and hp_latest != hp_current
+      block:
+        - name: Temporaere Arbeitsverzeichnisse anlegen
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            mode: "0755"
+          loop:
+            - "{{ homepage_tmp }}/src"
+            - "{{ homepage_tmp }}/backup"
+
+        - name: Release-Archiv herunterladen
+          ansible.builtin.get_url:
+            url: "https://github.com/gethomepage/homepage/archive/refs/tags/{{ hp_latest }}.tar.gz"
+            dest: "{{ homepage_tmp }}/homepage.tar.gz"
+            mode: "0644"
+
+        - name: Release-Archiv entpacken
+          ansible.builtin.unarchive:
+            src: "{{ homepage_tmp }}/homepage.tar.gz"
+            dest: "{{ homepage_tmp }}/src"
+            remote_src: true
+            extra_opts:
+              - "--strip-components=1"
+
+        - name: Produktive Konfiguration sichern
+          ansible.builtin.copy:
+            src: "{{ homepage_dir }}/config/"
+            dest: "{{ homepage_tmp }}/backup/config/"
+            remote_src: true
+
+        - name: Homepage-Dienst fuer den Austausch stoppen
+          ansible.builtin.systemd:
+            name: homepage
+            state: stopped
+
+        - name: Quellcode austauschen und Konfiguration wiederherstellen
+          ansible.builtin.shell: |
+            set -euo pipefail
+            find "{{ homepage_dir }}" -mindepth 1 -maxdepth 1 ! -name 'config' -exec rm -rf {} +
+            cp -a "{{ homepage_tmp }}/src/." "{{ homepage_dir }}/"
+            rm -rf "{{ homepage_dir }}/config"
+            cp -a "{{ homepage_tmp }}/backup/config" "{{ homepage_dir }}/config"
+          args:
+            executable: /bin/bash
+
+        - name: Abhaengigkeiten installieren und Production-Build erzeugen
+          ansible.builtin.shell: |
+            set -euo pipefail
+            pnpm install --frozen-lockfile || pnpm install
+            pnpm build
+          args:
+            chdir: "{{ homepage_dir }}"
+            executable: /bin/bash
+
+        - name: Neue Versionsmarkierung schreiben
+          ansible.builtin.copy:
+            content: "{{ hp_latest }}\n"
+            dest: "{{ homepage_dir }}/.version"
+            mode: "0644"
+          notify: Start homepage
+      always:
+        - name: Temporaere Build-Artefakte bereinigen
+          ansible.builtin.file:
+            path: "{{ homepage_tmp }}"
+            state: absent
+
+  handlers:
+    - name: Start homepage
+      ansible.builtin.systemd:
+        name: homepage
+        state: started

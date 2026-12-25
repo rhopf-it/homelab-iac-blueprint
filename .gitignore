@@ -1,0 +1,44 @@
+# Secrets & Umgebungsvariablen
+.env
+.env.*
+!.env.example
+cloudflare.env
+!cloudflare.env.example
+ha-mqtt-updates
+!ha-mqtt-updates.example
+
+# Zertifikate & Schlüssel
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# Produktive Configs mit Credentials (nur *.example versionieren)
+hosts.ini
+pve.yml
+pihole.toml
+pihole-split-dns.toml
+config.yaml
+
+# Datenbanken, Backups & Laufzeitdaten
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.bak
+*.log
+
+# Editoren & Betriebssysteme
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,186 @@
+---
+- name: Paperless-ngx gefuehrt aktualisieren (Snapshot-Gate + SHA256-Pruefung)
+  hosts: paperless
+  become: true
+  vars:
+    paperless_dir: /opt/paperless
+    paperless_export_dir: /opt/paperless-export/pre-update
+    paperless_tmp: /tmp/paperless-update
+  vars_prompt:
+    - name: snapshot_ok
+      prompt: "Proxmox-Snapshot fuer den Paperless-ngx Host erstellt? (ja/nein)"
+      private: false
+
+  tasks:
+    - name: Abbruch ohne bestaetigten Snapshot
+      ansible.builtin.assert:
+        that:
+          - snapshot_ok | lower == 'ja'
+        fail_msg: "Abbruch: Bitte zuerst einen Proxmox-Snapshot des Paperless-ngx Hosts erstellen."
+
+    - name: Aktuellstes Paperless-ngx Release ueber GitHub API abrufen
+      ansible.builtin.uri:
+        url: https://api.github.com/repos/paperless-ngx/paperless-ngx/releases/latest
+        headers:
+          Accept: application/vnd.github+json
+        return_content: true
+      register: pl_release
+      changed_when: false
+
+    - name: Laufzeit-Benutzer, Venv und aktuelle Version ermitteln
+      ansible.builtin.shell: |
+        set -euo pipefail
+        VENV="{{ paperless_dir }}/venv"
+        [ -d "{{ paperless_dir }}/.venv" ] && VENV="{{ paperless_dir }}/.venv"
+        USR=$(stat -c '%U' "{{ paperless_dir }}/src/manage.py")
+        CUR=$(PYTHONPATH="{{ paperless_dir }}/src" "$VENV/bin/python" -c \
+          "from paperless import version; print('v'+version.__full_version_str__.lstrip('v'))" \
+          2>/dev/null || echo "unknown")
+        printf '%s|%s|%s\n' "$USR" "$VENV" "$CUR"
+      args:
+        executable: /bin/bash
+      register: pl_env_info
+      changed_when: false
+
+    - name: Release-Asset und Checksum-Metadaten extrahieren
+      ansible.builtin.set_fact:
+        pl_user: "{{ pl_env_info.stdout.split('|')[0] }}"
+        pl_venv: "{{ pl_env_info.stdout.split('|')[1] }}"
+        pl_current: "{{ pl_env_info.stdout.split('|')[2] }}"
+        pl_latest: "{{ pl_release.json.tag_name | trim }}"
+        pl_tar_asset: >-
+          {{ pl_release.json.assets
+             | selectattr('name', 'search', '\.tar\.xz$')
+             | rejectattr('name', 'search', 'sha256')
+             | first }}
+        pl_sha_asset: >-
+          {{ pl_release.json.assets
+             | selectattr('name', 'search', '\.tar\.xz\.sha256$')
+             | list | first | default({}) }}
+
+    - name: Paperless-ngx Pre-Update-Export, Checksum-Download und Upgrade ausfuehren
+      when: pl_latest != '' and pl_latest != pl_current
+      block:
+        - name: Temporaeres Arbeitsverzeichnis anlegen
+          ansible.builtin.file:
+            path: "{{ paperless_tmp }}/src"
+            state: directory
+            mode: "0755"
+
+        - name: SHA256-Pruefsumme aus GitHub-Asset-Digest oder .sha256-Datei bestimmen
+          ansible.builtin.uri:
+            url: "{{ pl_sha_asset.browser_download_url }}"
+            return_content: true
+          register: pl_sha_file
+          when:
+            - pl_tar_asset.digest is not defined or (pl_tar_asset.digest | default('')) == ''
+            - pl_sha_asset.browser_download_url is defined
+          changed_when: false
+
+        - name: Erwarteten SHA256-Hash festlegen (Fail-Closed ohne Hash)
+          ansible.builtin.set_fact:
+            pl_checksum: >-
+              {%- if pl_tar_asset.digest is defined and pl_tar_asset.digest.startswith('sha256:') -%}
+                {{ pl_tar_asset.digest }}
+              {%- elif pl_sha_file.content is defined -%}
+                sha256:{{ (pl_sha_file.content | trim).split()[0] }}
+              {%- else -%}
+                ""
+              {%- endif -%}
+
+        - name: Integritaetspruefung erzwingen
+          ansible.builtin.assert:
+            that:
+              - (pl_checksum | trim).startswith('sha256:')
+            fail_msg: "Abbruch: Keine SHA256-Pruefsumme im GitHub-Release gefunden."
+
+        - name: Release-Archiv mit SHA256-Verifikation herunterladen
+          ansible.builtin.get_url:
+            url: "{{ pl_tar_asset.browser_download_url }}"
+            dest: "{{ paperless_tmp }}/paperless.tar.xz"
+            checksum: "{{ pl_checksum | trim }}"
+            mode: "0644"
+
+        - name: Export-Verzeichnis vorbereiten
+          ansible.builtin.file:
+            path: "{{ paperless_export_dir }}"
+            state: directory
+            owner: "{{ pl_user }}"
+            group: "{{ pl_user }}"
+            mode: "0750"
+
+        - name: Dokumenten- und Metadaten-Export vor dem Upgrade erstellen
+          ansible.builtin.command:
+            cmd: "{{ pl_venv }}/bin/python manage.py document_exporter {{ paperless_export_dir }} --delete"
+            chdir: "{{ paperless_dir }}/src"
+          become_user: "{{ pl_user }}"
+
+        - name: Paperless-Dienste vor dem Code-Austausch stoppen
+          ansible.builtin.shell: |
+            set -euo pipefail
+            if command -v supervisorctl >/dev/null 2>&1 && supervisorctl status >/dev/null 2>&1; then
+              supervisorctl stop all
+            else
+              systemctl stop "paperless*" 2>/dev/null || true
+            fi
+          args:
+            executable: /bin/bash
+
+        - name: Verifiziertes Archiv entpacken
+          ansible.builtin.unarchive:
+            src: "{{ paperless_tmp }}/paperless.tar.xz"
+            dest: "{{ paperless_tmp }}/src"
+            remote_src: true
+            extra_opts:
+              - "--strip-components=1"
+
+        - name: Konfigurationen sichern, Quellcode synchronisieren und Konfigurationen erhalten
+          ansible.builtin.shell: |
+            set -euo pipefail
+            [ -f "{{ paperless_dir }}/paperless.conf" ] && cp -a "{{ paperless_dir }}/paperless.conf" "{{ paperless_tmp }}/paperless.conf.bak"
+            [ -f /etc/paperless.conf ] && cp -a /etc/paperless.conf "{{ paperless_tmp }}/etc_paperless.conf.bak"
+            rsync -a --delete "{{ paperless_tmp }}/src/src/" "{{ paperless_dir }}/src/"
+            cp -a "{{ paperless_tmp }}/src/requirements.txt" "{{ paperless_dir }}/requirements.txt"
+            [ -f "{{ paperless_tmp }}/paperless.conf.bak" ] && cp -a "{{ paperless_tmp }}/paperless.conf.bak" "{{ paperless_dir }}/paperless.conf"
+            [ -f "{{ paperless_tmp }}/etc_paperless.conf.bak" ] && cp -a "{{ paperless_tmp }}/etc_paperless.conf.bak" /etc/paperless.conf
+            chown -R "{{ pl_user }}:{{ pl_user }}" "{{ paperless_dir }}/src" "{{ paperless_dir }}/requirements.txt"
+          args:
+            executable: /bin/bash
+
+        - name: Python-Abhaengigkeiten im Virtualenv aktualisieren
+          ansible.builtin.shell: |
+            set -euo pipefail
+            if command -v uv >/dev/null 2>&1; then
+              UV_CACHE_DIR="{{ paperless_tmp }}/uv-cache" uv pip install --index-strategy unsafe-best-match --python "{{ pl_venv }}/bin/python" -r "{{ paperless_dir }}/requirements.txt"
+            else
+              "{{ pl_venv }}/bin/python" -m pip install -r "{{ paperless_dir }}/requirements.txt"
+            fi
+          args:
+            executable: /bin/bash
+          become_user: "{{ pl_user }}"
+
+        - name: Datenbank-Migrationen und Static-Assets aktualisieren
+          ansible.builtin.shell: |
+            set -euo pipefail
+            "{{ pl_venv }}/bin/python" manage.py migrate
+            "{{ pl_venv }}/bin/python" manage.py collectstatic --noinput --no-post-process
+          args:
+            chdir: "{{ paperless_dir }}/src"
+            executable: /bin/bash
+          become_user: "{{ pl_user }}"
+
+        - name: Paperless-Dienste wieder starten
+          ansible.builtin.shell: |
+            set -euo pipefail
+            if command -v supervisorctl >/dev/null 2>&1 && supervisorctl status >/dev/null 2>&1; then
+              supervisorctl start all
+            else
+              systemctl start "paperless*" 2>/dev/null || true
+            fi
+          args:
+            executable: /bin/bash
+      always:
+        - name: Temporaere Upgrade-Dateien vollstaendig bereinigen
+          ansible.builtin.file:
+            path: "{{ paperless_tmp }}"
+            state: absent

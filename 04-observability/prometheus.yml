@@ -1,0 +1,52 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "node"
+    static_configs:
+      - targets:
+          - "localhost:9100"
+          - "192.0.2.10:9100" # pve-core
+          - "192.0.2.11:9100" # pve-ai
+
+  # Multi-Target-Pattern: Prometheus fragt den lokalen PVE-Exporter (127.0.0.1:9221)
+  # mit dem Ziel-Host als Query-Parameter (?target=192.0.2.10) ab.
+  - job_name: "proxmox-pve"
+    scrape_interval: 30s
+    scrape_timeout: 25s
+    static_configs:
+      - targets: ["192.0.2.10"]
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ["1"]
+      node: ["1"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9221
+
+  # Multi-Target-Pattern für NAS-Metriken über lokalen SNMP-Exporter (127.0.0.1:9116)
+  - job_name: "snmp-nas"
+    scrape_interval: 30s
+    scrape_timeout: 25s
+    static_configs:
+      - targets: ["192.0.2.20"] # nas-storage
+    metrics_path: /snmp
+    params:
+      module: [synology]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9116
