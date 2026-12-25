@@ -2,17 +2,18 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ANSIBLE_CONFIG=/opt/homelab-ansible/ansible.cfg
 
-# Gemeinsamer Lock (/run/lock/homelab-ansible.lock) verhindert Kollisionen mit dem MQTT-Listener.
-# Logs werden zentral über syslog/journald (Tag: homelab-ansible) erfasst.
+# Privates Lock-Verzeichnis (/run/homelab-ansible, Mode 0700 via tmpfiles.d) schützt vor /run/lock-DoS
+# und verhindert Kollisionen mit dem MQTT-Listener. flock -E 75 markiert Lock-Timeouts eindeutig.
+# bash -o pipefail verhindert, dass "| logger" den Exit-Code des Playbooks maskiert.
 
 # 1. System-Updates (Standard-Hosts, ohne kritische Infrastruktur)
-0 18 * * 0 ansible /usr/bin/flock -w 600 /run/lock/homelab-ansible.lock /usr/bin/ansible-playbook /opt/homelab-ansible/update_system.yml --limit 'all:!kritisch' 2>&1 | /usr/bin/logger -t homelab-ansible
+0 18 * * 0 ansible /bin/bash -o pipefail -c '/usr/bin/flock -E 75 -w 1800 /run/homelab-ansible/ansible.lock /usr/bin/ansible-playbook /opt/homelab-ansible/update_system.yml --limit "all:!kritisch" 2>&1 | /usr/bin/logger -t homelab-ansible'
 
-# 2. Native App-Updates (n8n & Homepage)
-30 18 * * 0 ansible /usr/bin/flock -w 600 /run/lock/homelab-ansible.lock /usr/bin/ansible-playbook /opt/homelab-ansible/update_native_apps.yml 2>&1 | /usr/bin/logger -t homelab-ansible
+# 2. Native App-Updates (n8n & Homepage, 60 Min Abstand zur OS-Welle)
+0 19 * * 0 ansible /bin/bash -o pipefail -c '/usr/bin/flock -E 75 -w 1800 /run/homelab-ansible/ansible.lock /usr/bin/ansible-playbook /opt/homelab-ansible/update_native_apps.yml 2>&1 | /usr/bin/logger -t homelab-ansible'
 
-# 3. System-Updates (Kritische Infrastruktur: Pi-hole & Caddy) im Wartungsfenster
-30 3 * * 1 ansible /usr/bin/flock -w 600 /run/lock/homelab-ansible.lock /usr/bin/ansible-playbook /opt/homelab-ansible/update_system.yml --limit kritisch 2>&1 | /usr/bin/logger -t homelab-ansible
+# 3. System-Updates (Kritische Infrastruktur: Pi-hole & Caddy, strikt sequenziell) im Wartungsfenster
+30 3 * * 1 ansible /bin/bash -o pipefail -c '/usr/bin/flock -E 75 -w 1800 /run/homelab-ansible/ansible.lock /usr/bin/ansible-playbook /opt/homelab-ansible/update_system.yml --limit kritisch -e update_serial=1 2>&1 | /usr/bin/logger -t homelab-ansible'
 
 # 4. Täglicher MQTT-Status-Abgleich für Home Assistant
-0 6 * * * ansible /usr/bin/flock -w 300 /run/lock/homelab-ansible.lock /usr/local/bin/ha-mqtt-updates.py 2>&1 | /usr/bin/logger -t ha-mqtt-updates
+0 6 * * * ansible /bin/bash -o pipefail -c '/usr/bin/flock -E 75 -w 300 /run/homelab-ansible/ansible.lock /usr/local/bin/ha-mqtt-updates.py 2>&1 | /usr/bin/logger -t ha-mqtt-updates'

@@ -1,5 +1,5 @@
 ---
-- name: n8n idempotent aktualisieren
+- name: Update n8n idempotent
   hosts: n8n
   become: true
   tasks:
@@ -8,6 +8,7 @@
         cmd: n8n --version
       register: n8n_current
       changed_when: false
+      check_mode: false
 
     - name: Aktuellste stabile n8n-Version von npm abfragen
       ansible.builtin.uri:
@@ -15,14 +16,29 @@
         return_content: true
       register: n8n_registry
       changed_when: false
+      check_mode: false
 
-    - name: n8n gezielt auf neue Version aktualisieren
+    - name: Zielversion von npm gegen Semver-Muster validieren
+      ansible.builtin.assert:
+        that:
+          - n8n_registry.json.version is string
+          - n8n_registry.json.version is match('^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$')
+        fail_msg: "Abbruch: Ungueltige n8n-Zielversion erhalten."
+
+    - name: Update n8n gezielt auf neue Version
       ansible.builtin.command:
-        cmd: "npm install -g n8n@{{ n8n_registry.json.version }} --no-audit --no-fund"
+        argv:
+          - npm
+          - install
+          - -g
+          - "n8n@{{ n8n_registry.json.version }}"
+          - --no-audit
+          - --no-fund
       when: n8n_current.stdout | trim != n8n_registry.json.version
+      changed_when: true
       notify: Restart n8n
 
-    - name: npm-Cache nach Update bereinigen
+    - name: Cleanup npm-Cache nach Update
       ansible.builtin.command:
         cmd: npm cache clean --force
       when: n8n_current.stdout | trim != n8n_registry.json.version
@@ -34,12 +50,13 @@
         name: n8n
         state: restarted
 
-- name: Homepage (gethomepage) idempotent aus GitHub-Release bauen
+- name: Build Homepage (gethomepage) idempotent aus GitHub-Release
   hosts: homepage
   become: true
   vars:
     homepage_dir: /opt/homepage
-    homepage_tmp: /tmp/homepage-update
+    homepage_backup_dir: /opt/homepage.prev
+    homepage_user: homepage
   tasks:
     - name: Aktuellstes Homepage-Release von GitHub abfragen
       ansible.builtin.uri:
@@ -49,88 +66,154 @@
         return_content: true
       register: hp_release
       changed_when: false
+      check_mode: false
 
     - name: Installierte Homepage-Version pruefen
       ansible.builtin.slurp:
         src: "{{ homepage_dir }}/.version"
       register: hp_version_file
       failed_when: false
+      check_mode: false
 
     - name: Ziel- und Ist-Version berechnen
       ansible.builtin.set_fact:
         hp_latest: "{{ hp_release.json.tag_name | trim }}"
-        hp_current: "{{ (hp_version_file.content | b64decode | trim) if (hp_version_file.content is defined) else 'none' }}"
+        hp_current: >-
+          {{
+            (hp_version_file.content | b64decode | trim)
+            if (hp_version_file.content is defined)
+            else 'none'
+          }}
 
-    - name: Homepage sichern, aktualisieren und neu bauen
+    - name: Homepage Build-before-Swap mit Rollback ausfuehren
       when: hp_latest != '' and hp_latest != hp_current
       block:
-        - name: Temporaere Arbeitsverzeichnisse anlegen
+        - name: Homepage-Release-Tag gegen Semver-Muster validieren
+          ansible.builtin.assert:
+            that:
+              - hp_latest is match('^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$')
+            fail_msg: "Abbruch: Ungueltiger Homepage-Release-Tag erhalten."
+
+        - name: Sicheres temporaeres Build-Verzeichnis anlegen
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: homepage-update-
+          register: hp_tmp_dir
+
+        - name: Berechtigungen fuer Build-Verzeichnis setzen
           ansible.builtin.file:
             path: "{{ item }}"
             state: directory
-            mode: "0755"
+            owner: "{{ homepage_user }}"
+            group: "{{ homepage_user }}"
+            mode: "0700"
           loop:
-            - "{{ homepage_tmp }}/src"
-            - "{{ homepage_tmp }}/backup"
+            - "{{ hp_tmp_dir.path }}"
+            - "{{ hp_tmp_dir.path }}/src"
 
         - name: Release-Archiv herunterladen
           ansible.builtin.get_url:
             url: "https://github.com/gethomepage/homepage/archive/refs/tags/{{ hp_latest }}.tar.gz"
-            dest: "{{ homepage_tmp }}/homepage.tar.gz"
-            mode: "0644"
+            dest: "{{ hp_tmp_dir.path }}/homepage.tar.gz"
+            owner: "{{ homepage_user }}"
+            group: "{{ homepage_user }}"
+            mode: "0600"
 
-        - name: Release-Archiv entpacken
+        - name: Release-Archiv in Staging-Verzeichnis entpacken
           ansible.builtin.unarchive:
-            src: "{{ homepage_tmp }}/homepage.tar.gz"
-            dest: "{{ homepage_tmp }}/src"
+            src: "{{ hp_tmp_dir.path }}/homepage.tar.gz"
+            dest: "{{ hp_tmp_dir.path }}/src"
             remote_src: true
+            owner: "{{ homepage_user }}"
+            group: "{{ homepage_user }}"
             extra_opts:
               - "--strip-components=1"
 
-        - name: Produktive Konfiguration sichern
+        - name: Produktive Konfiguration in Staging-Build uebernehmen
           ansible.builtin.copy:
             src: "{{ homepage_dir }}/config/"
-            dest: "{{ homepage_tmp }}/backup/config/"
+            dest: "{{ hp_tmp_dir.path }}/src/config/"
             remote_src: true
+            mode: preserve
+            owner: "{{ homepage_user }}"
+            group: "{{ homepage_user }}"
 
-        - name: Homepage-Dienst fuer den Austausch stoppen
+        - name: Abhaengigkeiten strikt mit Lockfile installieren und bauen (als Service-User)
+          ansible.builtin.shell: |
+            set -euo pipefail
+            pnpm install --frozen-lockfile
+            pnpm build
+          args:
+            chdir: "{{ hp_tmp_dir.path }}/src"
+            executable: /bin/bash
+          become: true
+          become_user: "{{ homepage_user }}"
+          changed_when: true
+
+        - name: Neue Versionsmarkierung im Staging-Verzeichnis schreiben
+          ansible.builtin.copy:
+            content: "{{ hp_latest }}\n"
+            dest: "{{ hp_tmp_dir.path }}/src/.version"
+            owner: "{{ homepage_user }}"
+            group: "{{ homepage_user }}"
+            mode: "0644"
+
+        - name: Altes Backup-Verzeichnis vor dem Swap entfernen
+          ansible.builtin.file:
+            path: "{{ homepage_backup_dir }}"
+            state: absent
+
+        - name: Homepage-Dienst fuer den atomaren Austausch stoppen
           ansible.builtin.systemd:
             name: homepage
             state: stopped
 
-        - name: Quellcode austauschen und Konfiguration wiederherstellen
+        - name: Atomaren Verzeichnis-Swap ausfuehren
           ansible.builtin.shell: |
             set -euo pipefail
-            find "{{ homepage_dir }}" -mindepth 1 -maxdepth 1 ! -name 'config' -exec rm -rf {} +
-            cp -a "{{ homepage_tmp }}/src/." "{{ homepage_dir }}/"
-            rm -rf "{{ homepage_dir }}/config"
-            cp -a "{{ homepage_tmp }}/backup/config" "{{ homepage_dir }}/config"
+            mv "{{ homepage_dir }}" "{{ homepage_backup_dir }}"
+            mv "{{ hp_tmp_dir.path }}/src" "{{ homepage_dir }}"
           args:
             executable: /bin/bash
+          changed_when: true
 
-        - name: Abhaengigkeiten installieren und Production-Build erzeugen
+        - name: Homepage-Dienst nach Swap starten
+          ansible.builtin.systemd:
+            name: homepage
+            state: started
+
+        - name: Vorherige Homepage-Version nach erfolgreichem Start bereinigen
+          ansible.builtin.file:
+            path: "{{ homepage_backup_dir }}"
+            state: absent
+      rescue:
+        - name: Pruefen ob vorherige Homepage-Installation fuer Rollback vorliegt
+          ansible.builtin.stat:
+            path: "{{ homepage_backup_dir }}"
+          register: hp_backup_stat
+
+        - name: Vorherige Homepage-Installation wiederherstellen
           ansible.builtin.shell: |
             set -euo pipefail
-            pnpm install --frozen-lockfile || pnpm install
-            pnpm build
+            rm -rf "{{ homepage_dir }}"
+            mv "{{ homepage_backup_dir }}" "{{ homepage_dir }}"
           args:
-            chdir: "{{ homepage_dir }}"
             executable: /bin/bash
+          when: hp_backup_stat.stat.exists
+          changed_when: true
 
-        - name: Neue Versionsmarkierung schreiben
-          ansible.builtin.copy:
-            content: "{{ hp_latest }}\n"
-            dest: "{{ homepage_dir }}/.version"
-            mode: "0644"
-          notify: Start homepage
+        - name: Homepage-Dienst nach Rollback wieder starten
+          ansible.builtin.systemd:
+            name: homepage
+            state: started
+          failed_when: false
+
+        - name: Fehler nach Rollback melden
+          ansible.builtin.fail:
+            msg: "Homepage-Update fehlgeschlagen. Vorheriger Stand wurde wiederhergestellt."
       always:
         - name: Temporaere Build-Artefakte bereinigen
           ansible.builtin.file:
-            path: "{{ homepage_tmp }}"
+            path: "{{ hp_tmp_dir.path }}"
             state: absent
-
-  handlers:
-    - name: Start homepage
-      ansible.builtin.systemd:
-        name: homepage
-        state: started
+          when: hp_tmp_dir is defined and hp_tmp_dir.path is defined

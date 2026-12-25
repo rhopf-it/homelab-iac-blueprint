@@ -2,7 +2,8 @@
 - name: Rolling OS-Patching mit automatischer Reboot-Pruefung
   hosts: all
   become: true
-  serial: 2
+  serial: "{{ update_serial | default(2) }}"
+  max_fail_percentage: 25
   tasks:
     - name: Paketlisten aktualisieren (apt update)
       ansible.builtin.apt:
@@ -19,11 +20,11 @@
 
     - name: Pruefen ob ein Neustart erforderlich ist
       ansible.builtin.stat:
-        path: /var/run/reboot-required
+        path: /run/reboot-required
       register: reboot_required
 
     - name: Host bei Bedarf geordnet neu starten
       ansible.builtin.reboot:
-        reboot_timeout: 120
+        reboot_timeout: 300
         msg: "Geplanter Neustart nach Ansible OS-Patching"
       when: reboot_required.stat.exists
