@@ -1,3 +1,7 @@
+{
+    admin localhost:2019
+}
+
 (cloudflare_tls) {
     tls {
         dns cloudflare {env.CLOUDFLARE_API_TOKEN}
@@ -5,8 +9,23 @@
     }
 }
 
+(security_headers) {
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Frame-Options "SAMEORIGIN"
+        -Server
+    }
+}
+
 vault.homelab.example.com {
     import cloudflare_tls
+    import security_headers
+
+    # Admin-Panel im Standard blocken (bei Bedarf lokal oder per IP-/VPN-Allowlist freigeben)
+    respond /admin* 403
+
     reverse_proxy 192.0.2.52:8000 {
         header_up X-Real-IP {remote_host}
     }
@@ -14,6 +33,7 @@ vault.homelab.example.com {
 
 paperless.homelab.example.com {
     import cloudflare_tls
+    import security_headers
     reverse_proxy 192.0.2.53:8000 {
         header_up X-Real-IP {remote_host}
     }
@@ -21,6 +41,7 @@ paperless.homelab.example.com {
 
 grafana.homelab.example.com {
     import cloudflare_tls
+    import security_headers
     reverse_proxy 192.0.2.60:3000 {
         header_up X-Real-IP {remote_host}
     }

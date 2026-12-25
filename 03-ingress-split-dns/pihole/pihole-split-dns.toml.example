@@ -17,7 +17,9 @@
     "192.0.2.51 grafana.homelab.example.com"
   ]
 
-  # Conditional Forwarding für lokale Reverse-Lookups an das Gateway (192.0.2.1)
+  # Conditional Forwarding für lokale Reverse-Lookups an das Gateway (192.0.2.1).
+  # ACHTUNG (DNS-Loop-Schutz): Darf NUR aktiv sein, wenn das Gateway (192.0.2.1) Pi-hole (192.0.2.50)
+  # ausschließlich per DHCP Option 6 an Clients verteilt und SELBST einen externen Upstream nutzt!
   revServers = [
     "true,192.0.2.0/24,192.0.2.1,lan"
   ]

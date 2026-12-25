@@ -1,0 +1,44 @@
+---
+# Vorlage für /etc/prometheus/alerts.yml (in prometheus.yml über rule_files: einbinden)
+# Prüfung: promtool check rules /etc/prometheus/alerts.yml
+
+groups:
+  - name: homelab-core
+    rules:
+      # Dauerhaft feuernder Dead-Man's-Switch für externes Monitoring (z. B. Healthchecks / Alertmanager).
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Prometheus Watchdog aktiv"
+          description: "Permanentes Lebenszeichen zur Erkennung eines kompletten Monitoring-Ausfalls."
+
+      - alert: InstanceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.instance }} nicht erreichbar"
+          description: "Job {{ $labels.job }} ({{ $labels.nodename }}) ist seit mehr als 2 Minuten offline."
+
+      - alert: HostRootDiskSpaceLow
+        expr: >-
+          (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+          / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Wenig Speicherplatz auf {{ $labels.nodename }}"
+          description: "Auf {{ $labels.instance }} sind weniger als 15 % auf / verfügbar."
+
+      - alert: ProxmoxNodeOffline
+        expr: pve_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Proxmox-Node {{ $labels.id }} offline"
+          description: "Der Hypervisor-Status von {{ $labels.id }} meldet seit >2 Minuten down."

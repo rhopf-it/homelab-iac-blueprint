@@ -1,0 +1,13 @@
+---
+# Vorlage für SNMPv3-Auth-Profil in /etc/prometheus/snmp.yml (Rechte: chmod 640, chown root:prometheus)
+# Ergänzt das generierte Synology-Modul um verschlüsseltes SNMPv3 (authPriv) statt SNMPv2c (public).
+
+auths:
+  synology_v3:
+    version: 3
+    security_level: authPriv
+    username: snmp-monitor
+    auth_protocol: SHA
+    password: "CHANGE_ME"
+    priv_protocol: AES
+    priv_password: "CHANGE_ME"

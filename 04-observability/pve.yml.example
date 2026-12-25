@@ -1,3 +1,4 @@
+---
 # Vorlage für /etc/prometheus/pve.yml (Rechte: chmod 640, chown root:prometheus)
 # Empfohlene Proxmox-Rolle für prometheus@pve: PVEAuditor (strict Read-Only, Privilege Separation aktiv)
 
@@ -5,5 +6,6 @@ default:
   user: prometheus@pve
   token_name: prometheus
   token_value: "CHANGE_ME"
-  # Bei Proxmox-Standardzertifikaten (self-signed) false; bei ACME-/CA-Zertifikat auf true setzen.
-  verify_ssl: false
+  # Proxmox-CA-Pinning (/etc/pve/pve-root-ca.pem -> /etc/prometheus/pve-root-ca.pem) funktioniert
+  # auch ohne Let's Encrypt. Bei öffentlichem ACME-Zertifikat auf true setzen; false vermeiden!
+  verify_ssl: /etc/prometheus/pve-root-ca.pem

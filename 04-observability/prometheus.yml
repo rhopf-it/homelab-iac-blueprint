@@ -1,6 +1,11 @@
+---
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+
+# Optionale Alerting-Regeln (siehe alerts.yml.example -> /etc/prometheus/alerts.yml):
+# rule_files:
+#   - /etc/prometheus/alerts.yml
 
 scrape_configs:
   - job_name: "prometheus"
@@ -9,18 +14,27 @@ scrape_configs:
 
   - job_name: "node"
     static_configs:
-      - targets:
-          - "localhost:9100"
-          - "192.0.2.10:9100" # pve-core
-          - "192.0.2.11:9100" # pve-ai
+      - targets: ["192.0.2.60:9100"]
+        labels:
+          nodename: monitoring
+      - targets: ["192.0.2.10:9100"]
+        labels:
+          nodename: pve-core
+      - targets: ["192.0.2.11:9100"]
+        labels:
+          nodename: pve-ai
 
   # Multi-Target-Pattern: Prometheus fragt den lokalen PVE-Exporter (127.0.0.1:9221)
   # mit dem Ziel-Host als Query-Parameter (?target=192.0.2.10) ab.
+  # Cluster-Modus (Standard): cluster: ["1"] gegen einen Cluster-Node (z. B. 192.0.2.10).
+  # Standalone-Modus (ohne PVE-Cluster): cluster: ["0"] und beide Hosts (192.0.2.10 & 192.0.2.11) eintragen.
   - job_name: "proxmox-pve"
     scrape_interval: 30s
     scrape_timeout: 25s
     static_configs:
       - targets: ["192.0.2.10"]
+        labels:
+          nodename: pve-core
     metrics_path: /pve
     params:
       module: [default]
@@ -34,15 +48,19 @@ scrape_configs:
       - target_label: __address__
         replacement: 127.0.0.1:9221
 
-  # Multi-Target-Pattern für NAS-Metriken über lokalen SNMP-Exporter (127.0.0.1:9116)
+  # Multi-Target-Pattern für NAS-Metriken über lokalen SNMP-Exporter (127.0.0.1:9116).
+  # auth: [synology_v3] verhindert stillen Fallback auf Klartext-SNMPv2c (public_v2) seit snmp_exporter >= 0.23.
   - job_name: "snmp-nas"
-    scrape_interval: 30s
-    scrape_timeout: 25s
+    scrape_interval: 60s
+    scrape_timeout: 50s
     static_configs:
-      - targets: ["192.0.2.20"] # nas-storage
+      - targets: ["192.0.2.20"]  # nas-storage
+        labels:
+          nodename: nas-storage
     metrics_path: /snmp
     params:
       module: [synology]
+      auth: [synology_v3]
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
