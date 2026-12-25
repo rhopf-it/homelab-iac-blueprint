@@ -14,12 +14,14 @@ flowchart LR
     end
 
     subgraph Core["Proxmox Node 1 (pve-core · 192.0.2.10)"]
+        PVE1["Hypervisor pve-core<br/>PVE-API · Node Exporter"]
         APPS["Core-Apps (Kontext)<br/>Vault (.52) · Paperless (.53)<br/>Homepage (.54) · n8n (.55)"]
         MON["04 · Observability<br/>Prometheus · PVE/SNMP Exporter<br/>192.0.2.60"]
         ANS["01 & 02 · Ansible + MQTT-Bridge<br/>Playbooks · flock · paho-mqtt<br/>192.0.2.40"]
     end
 
     subgraph AI["Proxmox Node 2 (pve-ai · 192.0.2.11)"]
+        PVE2["Hypervisor pve-ai<br/>Node Exporter"]
         LLM["05 · Ollama (ROCm GPU)<br/>192.0.2.70"]
         HERMES["05 · Hermes Agent Gateway<br/>192.0.2.72"]
         SANDBOX["Hermes SSH-Sandbox<br/>192.0.2.73 · firewall=1"]
@@ -36,14 +38,14 @@ flowchart LR
     HERMES -->|"SSH-Backend-Isolation"| SANDBOX
     HERMES -->|"Lokaler LLM-Fallback"| LLM
     HERMES -->|"MCP Allowlist (6 Tools)"| HA
-    MON -->|"Node & PVE Exporter"| Core
-    MON -->|"Node Exporter"| AI
+    MON -->|"Node & PVE API"| PVE1
+    MON -->|"Node Exporter"| PVE2
     MON -->|"SNMP"| NAS
-    ANS -->|"SSH / Rolling Playbooks"| Core
-    ANS -->|"SSH / Rolling Playbooks"| AI
+    ANS -->|"SSH / Rolling Playbooks"| APPS
+    ANS -->|"SSH / Rolling Playbooks"| HERMES
     ANS <-->|"MQTT Discovery & Trigger"| HA
-    Core -.->|"NFS & Backups"| NAS
-    AI -.->|"NFS & Backups"| NAS
+    PVE1 -.->|"NFS & Backups"| NAS
+    PVE2 -.->|"NFS & Backups"| NAS
 ```
 
 ## Die 7 Kernkomponenten (in 5 Modulen)
