@@ -1,0 +1,7 @@
+---
+profile: production
+exclude_paths:
+  - .github/
+  - .yamllint.yml
+  - 04-observability/
+  - 05-local-ai-zero-trust-agent/
