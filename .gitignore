@@ -16,12 +16,18 @@ ha-mqtt-updates
 id_rsa*
 id_ed25519*
 
-# Produktive Configs mit Credentials (nur *.example versionieren)
+# Produktive Configs mit Credentials & Firewall-Dateien (nur *.example versionieren)
 hosts.ini
+inventory.ini
 pve.yml
+snmp.yml
+alerts.yml
 pihole.toml
 pihole-split-dns.toml
 config.yaml
+auth.json
+*.fw
+!*.fw.example
 
 # Datenbanken, Backups & Laufzeitdaten
 __pycache__/
