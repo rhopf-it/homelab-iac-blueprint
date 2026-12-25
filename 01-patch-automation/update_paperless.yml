@@ -178,8 +178,10 @@
             fail_msg: "Abbruch: Keine aktiven paperless*.service Units erkannt (paperless_services setzen)."
           when: pl_service_mode == 'systemd'
 
+        # Bewusst ansible.builtin.command statt community.general.supervisorctl,
+        # damit das Playbook ohne externe Collection auf reinem ansible-core läuft.
         - name: Paperless-Dienste via supervisorctl stoppen
-          ansible.builtin.command:
+          ansible.builtin.command:  # noqa: command-instead-of-module
             cmd: supervisorctl stop all
           when: pl_service_mode == 'supervisor'
           changed_when: true
@@ -296,7 +298,7 @@
           changed_when: true
 
         - name: Paperless-Dienste via supervisorctl starten
-          ansible.builtin.command:
+          ansible.builtin.command:  # noqa: command-instead-of-module
             cmd: supervisorctl start all
           when: pl_service_mode == 'supervisor'
           changed_when: true
@@ -337,7 +339,7 @@
           failed_when: false
 
         - name: Paperless-Dienste nach Rollback starten (supervisorctl)
-          ansible.builtin.command:
+          ansible.builtin.command:  # noqa: command-instead-of-module
             cmd: supervisorctl start all
           when: pl_service_mode is defined and pl_service_mode == 'supervisor'
           failed_when: false
