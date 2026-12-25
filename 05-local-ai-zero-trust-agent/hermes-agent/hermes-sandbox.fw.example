@@ -1,0 +1,32 @@
+# Vorlage für Proxmox VE Container-Firewall von hermes-sandbox (192.0.2.73)
+# Zielpfad auf pve-ai (192.0.2.11): /etc/pve/firewall/<ctid>.fw
+# Schützt im flachen 192.0.2.0/24-Netz vor Lateral Movement aus der Agenten-Shell.
+
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: DROP
+ipfilter: 1
+macfilter: 1
+ndp: 0
+log_level_in: nolog
+log_level_out: info
+
+[RULES]
+# Eingehend: SSH ausschließlich vom Hermes-Gateway und von ansible-control
+IN ACCEPT -source 192.0.2.72 -p tcp -dport 22 -log nolog # hermes-agent
+IN ACCEPT -source 192.0.2.40 -p tcp -dport 22 -log nolog # ansible-control
+
+# Ausgehend: DNS ausschließlich über Pi-hole
+OUT ACCEPT -dest 192.0.2.50 -p udp -dport 53 -log nolog # pihole DNS UDP
+OUT ACCEPT -dest 192.0.2.50 -p tcp -dport 53 -log nolog # pihole DNS TCP
+
+# Ausgehend: Alle internen / privaten Netze strikt sperren (Hypervisor :8006, MQTT :1883/:8883, Ollama :11434, Vault :8000)
+OUT DROP -dest 192.0.2.0/24 -log info # Blueprint-LAN sperren
+OUT DROP -dest 10.0.0.0/8 -log info # RFC-1918 blocken
+OUT DROP -dest 172.16.0.0/12 -log info # RFC-1918 blocken
+OUT DROP -dest 192.168.0.0/16 -log info # RFC-1918 blocken
+
+# Optional: Ausgehendes HTTPS/HTTP ins Internet (z. B. Paketquellen / Git) bei Bedarf einkommentieren
+# OUT ACCEPT -p tcp -dport 443 -log nolog
+# OUT ACCEPT -p tcp -dport 80 -log nolog

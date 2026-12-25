@@ -1,3 +1,4 @@
+---
 # Bereinigte Hermes-Agent Konfiguration (ohne echte Secrets)
 # Zielpfad auf hermes-agent (192.0.2.72): /home/hermes/.hermes/config.yaml
 
@@ -5,6 +6,8 @@ _config_version: 53
 database:
   journal_mode: wal
 
+# Primär-Modell über externen, OpenAI-kompatiblen LiteLLM-/API-Proxy
+# (litellm.example.com ist KEIN interner Homelab-Host im Subnetz 192.0.2.0/24).
 model:
   default: Qwen4
   provider: litellm
@@ -25,17 +28,21 @@ platforms:
   telegram:
     enabled: true
     token: "${TELEGRAM_BOT_TOKEN}"
+    # Zwingende Sender-Allowlist: verhindert unbefugte Nutzung durch fremde Telegram-Accounts.
+    allowed_users: ["${TELEGRAM_ALLOWED_USER_ID}"]
 
 platform_toolsets:
   cli: [hermes-cli]
   telegram: [hermes-telegram]
 
-# Strenge MCP-Allowlist (6 statt 70+ Tools -> ~90 % weniger Schema-Tokens & Least Privilege)
+# Strenge MCP-Allowlist im Read-Only-Default (5 statt 70+ Tools -> ~90 % weniger Schema-Tokens)
 mcp_servers:
   home_assistant:
     command: /home/hermes/.local/bin/uvx
-    args: [ha-mcp]
+    # Version pinnen (getestetes Release eintragen) oder auf vorinstalliertes lokales Venv verweisen.
+    args: ["ha-mcp==0.1.0"]
     env:
+      # Gehärtete Alternative im LAN: https://ha.homelab.example.com (TLS via Caddy Reverse Proxy)
       HOMEASSISTANT_URL: http://192.0.2.30:8123
       HOMEASSISTANT_TOKEN: "${HOMEASSISTANT_TOKEN}"
     tools:
@@ -43,9 +50,14 @@ mcp_servers:
         - ha_get_overview
         - ha_search
         - ha_get_state
-        - ha_call_service
         - ha_list_services
         - ha_get_history
+        # WARNUNG (Cross-Module-Risiko): ha_call_service bleibt im Default auskommentiert!
+        # Mit einem HA-Admin-Token ermöglicht ha_call_service beliebige Dienste inkl. mqtt.publish
+        # (auf homelab/update/trigger -> Ansible root/sudo auf ansible-control) und update.install.
+        # Nur aktivieren mit: (1) Human-in-the-Loop Approval-Gate, (2) restriktivem Non-Admin-HA-User
+        # und (3) Mosquitto Broker-ACL ohne Schreibrecht auf homelab/update/trigger für diesen User.
+        # - ha_call_service
       resources: false
       prompts: false
 
@@ -60,6 +72,7 @@ providers:
     models:
       qwen2.5-coder:7b-64k: {}
       llama3.1:8b-64k: {}
+  # Externer OpenAI-kompatibler LiteLLM-/API-Proxy (kein interner Homelab-Host)
   litellm:
     name: litellm
     base_url: https://litellm.example.com/v1

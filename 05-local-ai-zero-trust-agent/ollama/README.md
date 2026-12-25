@@ -1,28 +1,35 @@
 # Ollama – AMD-ROCm-GPU-Passthrough & VRAM-Tuning (`192.0.2.70`)
 
-Lokaler LLM-Inferenz-Host in einem Proxmox-LXC-Container auf `pve-ai` (`192.0.2.11`) mit direktem Host-GPU-Passthrough ohne VM-Overhead.
+Lokaler LLM-Inferenz-Host in einem unprivilegierten Proxmox-LXC-Container auf `pve-ai` (`192.0.2.11`) mit direktem Host-GPU-Passthrough ohne VM-Overhead.
 
-## Proxmox-LXC Device-Passthrough (AMD ROCm)
+## Enthaltene Dateien
 
-In der Container-Konfiguration (`/etc/pve/lxc/<ctid>.conf`) werden DRM- und ROCm-KFD-Schnittstellen durchgereicht:
+- `override.conf` – `systemd`-Drop-in für VRAM-/Kontext-Tuning und CSRF-Schutz (`/etc/systemd/system/ollama.service.d/override.conf`)
+- `ollama.fw.example` – Proxmox-VE-Firewall-Vorlage (`/etc/pve/firewall/<ctid>.fw`) zur Zugriffsbeschränkung auf Port `11434`
+
+## Proxmox-LXC Device-Passthrough (PVE 8.1+, AMD ROCm)
+
+Anstelle fragiler `lxc.cgroup2.devices.allow`-Einträge mit dynamischen Kernel-Major-Nummern (`510:*`) nutzt Proxmox VE 8.1+ deklarative `devX:`-Mappings mit automatischer Device-/Major-Auflösung und Standard-AppArmor-Profil:
 
 ```ini
-lxc.cgroup2.devices.allow: c 226:* rwm
-lxc.cgroup2.devices.allow: c 510:* rwm
-lxc.mount.entry: /dev/dri dev/dri none bind,optional,create=dir
-lxc.mount.entry: /dev/kfd dev/kfd none bind,optional,create=file
+# /etc/pve/lxc/<ctid>.conf (Host-GID von "render" vorab prüfen: getent group render)
+unprivileged: 1
+dev0: /dev/dri/renderD128,gid=104
+dev1: /dev/kfd,gid=104
 ```
 
-- `/dev/dri` (`card*`, `renderD*`): Direct Rendering Manager für GPU-Zugriff
+- `/dev/dri/renderD128`: Render-Node für GPU-Compute (kein unnötiger KMS-`card*`-Zugriff)
 - `/dev/kfd`: AMD ROCm Kernel Fusion Driver
-- Im Container muss der `ollama`-Benutzer Mitglied der Gruppen `video` und `render` sein (passende Host-/Container-GID-Zuordnung prüfen).
+- Im Container muss der `ollama`-Benutzer Mitglied der Gruppen `video` und `render` sein.
 
-## VRAM- & Kontext-Optimierung (`override.conf`)
+> [!NOTE]
+> **Migration im aktiven Heimnetz:** Eine Umstellung eines bestehenden privilegierten Containers auf `unprivileged: 1` erfolgt über Backup & Restore in einem kurzen geplanten Wartungsfenster (nur dieser LXC ist betroffen).
 
-Die `systemd`-Drop-in-Datei `/etc/systemd/system/ollama.service.d/override.conf` optimiert die Inferenz für begrenzte Consumer-GPU-VRAM-Kapazitäten:
+## VRAM-, Kontext- & API-Härtung (`override.conf` + `ollama.fw.example`)
 
-- `OLLAMA_FLASH_ATTENTION=1` & `OLLAMA_KV_CACHE_TYPE=q4_0`: Reduzieren den Speicherbedarf des KV-Caches deutlich und ermöglichen lange Kontextfenster (`OLLAMA_NUM_CTX=65536`).
-- `OLLAMA_HOST=0.0.0.0:11434`: Stellt die API intern für `hermes-agent` (`192.0.2.72`) und optional `openwebui` (`192.0.2.71`) bereit (Zugriff per Proxmox-Firewall auf berechtigte Clients begrenzen).
+- `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q4_0` & `OLLAMA_MAX_LOADED_MODELS=1`: Reduzieren den KV-Cache-Speicherbedarf deutlich und ermöglichen lange Kontextfenster (`OLLAMA_NUM_CTX=65536`) ohne paralleles VRAM-Überlaufen.
+- `OLLAMA_ORIGINS=""`: Verhindert Browser-CSRF- und DNS-Rebinding-Angriffe gegen die unauthentifizierte API.
+- `OLLAMA_HOST=0.0.0.0:11434`: Da Ollama selbst keine Authentifizierung bietet, muss `ollama.fw.example` den Zugriff zwingend auf `hermes-agent` (`192.0.2.72`) und optional `openwebui` (`192.0.2.71`) begrenzen.
 
 ## Betrieb & Prüfung
 

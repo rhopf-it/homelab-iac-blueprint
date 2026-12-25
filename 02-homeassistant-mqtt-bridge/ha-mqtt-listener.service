@@ -8,6 +8,8 @@ Type=simple
 User=ansible
 Group=ansible
 EnvironmentFile=/etc/default/ha-mqtt-updates
+Environment=ANSIBLE_LOCAL_TEMP=%t/ha-mqtt-listener/ansible-tmp
+Environment=ANSIBLE_SSH_CONTROL_PATH_DIR=%t/ha-mqtt-listener/ansible-cp
 RuntimeDirectory=ha-mqtt-listener
 RuntimeDirectoryMode=0700
 ExecStart=/usr/local/bin/ha-mqtt-listener.sh
@@ -18,11 +20,21 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
+ProtectHome=read-only
 ProtectKernelTunables=true
 ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
 RestrictSUIDSGID=true
-ReadWritePaths=/run/lock
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
+ReadWritePaths=/run/homelab-ansible
 
 [Install]
 WantedBy=multi-user.target

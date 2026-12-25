@@ -2,7 +2,15 @@
 # Wird sowohl vom systemd-Service (EnvironmentFile=) als auch von ha-mqtt-updates.py gelesen.
 
 MQTT_HOST="192.0.2.30"
-MQTT_PORT="1883"
+# Empfohlen (TLS): Port 8883 + MQTT_TLS="true" + CA-Zertifikat.
+# Für unterbrechungsfreien Übergangsbetrieb (Migration): Port 1883 + MQTT_TLS="false".
+MQTT_PORT="8883"
+MQTT_TLS="true"
+MQTT_CA_CERT="/etc/ssl/certs/homelab-mqtt-ca.pem"
 MQTT_USER="mqttuser"
 MQTT_PASS="CHANGE_ME"
 PVE_SSH_USER="ansible"
+# Optional: Cooldown in Sekunden zur Deduplizierung schneller Doppel-Klicks (Default: 30)
+# MQTT_COOLDOWN_SECONDS="30"
+# Optional: Einzel-Hosts aus der Gruppe [kritisch] per MQTT freigeben (Default: false)
+# MQTT_ALLOW_KRITISCH="false"

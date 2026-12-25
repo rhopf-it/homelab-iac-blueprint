@@ -1,0 +1,21 @@
+# Vorlage für Proxmox VE Container-Firewall von ollama (192.0.2.70)
+# Zielpfad auf pve-ai (192.0.2.11): /etc/pve/firewall/<ctid>.fw
+# Ollama besitzt keine eingebaute API-Authentifizierung (/api/pull, /api/delete).
+
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+ipfilter: 1
+macfilter: 1
+ndp: 0
+log_level_in: info
+log_level_out: nolog
+
+[RULES]
+# Eingehend: Ollama-API (11434) ausschließlich für berechtigte KI-Clients
+IN ACCEPT -source 192.0.2.72 -p tcp -dport 11434 -log nolog # hermes-agent
+IN ACCEPT -source 192.0.2.71 -p tcp -dport 11434 -log nolog # openwebui
+
+# Eingehend: SSH ausschließlich von ansible-control
+IN ACCEPT -source 192.0.2.40 -p tcp -dport 22 -log nolog # ansible-control
