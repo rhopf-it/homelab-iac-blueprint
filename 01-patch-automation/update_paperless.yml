@@ -224,18 +224,23 @@
         - name: Besitzrechte fuer Quellcode und requirements.txt setzen
           ansible.builtin.file:  # noqa: risky-file-permissions
             path: "{{ item.path }}"
+            state: "{{ item.state }}"
             owner: "{{ pl_user }}"
             group: "{{ pl_user }}"
             recurse: "{{ item.recurse }}"
           loop:
             - path: "{{ paperless_dir }}/src"
+              state: directory
               recurse: true
             - path: "{{ paperless_dir }}/requirements.txt"
+              state: file
               recurse: false
 
         - name: Verfuegbarkeit von uv pruefen
-          ansible.builtin.command:
-            cmd: command -v uv
+          ansible.builtin.shell:
+            cmd: command -v uv >/dev/null 2>&1
+          args:
+            executable: /bin/bash
           register: pl_uv_check
           failed_when: false
           changed_when: false
@@ -324,6 +329,7 @@
         - name: Besitzrechte nach Rollback korrigieren
           ansible.builtin.file:  # noqa: risky-file-permissions
             path: "{{ paperless_dir }}/src"
+            state: directory
             owner: "{{ pl_user }}"
             group: "{{ pl_user }}"
             recurse: true
