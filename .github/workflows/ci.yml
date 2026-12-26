@@ -32,7 +32,8 @@ jobs:
             04-observability/pve.yml.example \
             04-observability/snmp.yml.example \
             04-observability/alerts.yml.example \
-            05-local-ai-zero-trust-agent/hermes-agent/config.yaml.example
+            05-local-ai-zero-trust-agent/hermes-agent/config.yaml.example \
+            06-readonly-chatbot-live-diagnosis/homeassistant/configuration.snippet.yaml.example
 
       - name: Run ansible-lint
         run: ansible-lint 01-patch-automation/
@@ -63,10 +64,12 @@ jobs:
       - name: Install ruff
         run: python -m pip install --upgrade pip ruff
 
-      - name: Run ruff on Python script
+      - name: Run ruff on Python scripts
         run: >-
           ruff check --select E,F,W,I,B,UP --line-length 100
           02-homeassistant-mqtt-bridge/ha-mqtt-updates.py
+          06-readonly-chatbot-live-diagnosis/openwebui/live_status_inlet_filter.py
+          06-readonly-chatbot-live-diagnosis/homeassistant/custom_components/openwebui_rag
 
       - name: Run shellcheck and bash syntax check
         run: |
@@ -101,6 +104,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import ast
+          import json
           import pathlib
           import re
           import sys
@@ -135,6 +139,8 @@ jobs:
                           errors.append(f"RFC-1918 leak: {rel}:{idx}: {m.group(0)}")
               if p.suffix == ".py":
                   ast.parse(text, filename=rel)
+              if p.suffix == ".json":
+                  json.loads(text)
               if ".toml" in p.name:
                   tomllib.loads(text)
 

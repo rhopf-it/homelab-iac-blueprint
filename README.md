@@ -2,7 +2,7 @@
 
 Fokussierter, gehärteter Infrastructure-as-Code-(IaC)-Blueprint für ein mehrstufiges Homelab auf Basis von **Proxmox VE**, **Ansible**, **Home Assistant MQTT Discovery**, **Caddy / Pi-hole**, **Prometheus** sowie einem **lokalen KI- und Zero-Trust-Agenten-Stack**.
 
-Dieses Portfolio-Repository verzichtet bewusst auf unveränderte Upstream-Standarddateien und konzentriert sich auf **7 kuratierte Kernkomponenten** mit realem Engineering-, Automatisierungs- und Security-Mehrwert. Alle internen Konfigurationen sind vollständig anonymisiert und nutzen konsistent das RFC-5737-Dokumentationssubnetz (`192.0.2.0/24`) sowie die interne Beispiel-Domain `homelab.example.com`. **`litellm.example.com`** bezeichnet ausdrücklich einen **externen**, OpenAI-kompatiblen LiteLLM-/API-Proxy (kein interner Homelab-Host).
+Dieses Portfolio-Repository verzichtet bewusst auf unveränderte Upstream-Standarddateien und konzentriert sich auf **8 kuratierte Kernkomponenten** mit realem Engineering-, Automatisierungs- und Security-Mehrwert. Alle internen Konfigurationen sind vollständig anonymisiert und nutzen konsistent das RFC-5737-Dokumentationssubnetz (`192.0.2.0/24`) sowie die interne Beispiel-Domain `homelab.example.com`. **`litellm.example.com`** bezeichnet ausdrücklich einen **externen**, OpenAI-kompatiblen LiteLLM-/API-Proxy (kein interner Homelab-Host).
 
 ## Architekturüberblick
 
@@ -23,6 +23,7 @@ flowchart LR
     subgraph AI["Proxmox Node 2 (pve-ai · 192.0.2.11)"]
         PVE2["Hypervisor pve-ai<br/>Node Exporter"]
         LLM["05 · Ollama (ROCm GPU)<br/>192.0.2.70 · firewall=1"]
+        OPENWEBUI["06 · Open WebUI<br/>192.0.2.71 · Inlet-Filter"]
         HERMES["05 · Hermes Agent Gateway<br/>192.0.2.72"]
         SANDBOX["Hermes SSH-Sandbox<br/>192.0.2.73 · firewall=1"]
     end
@@ -41,6 +42,9 @@ flowchart LR
     HERMES -->|"SSH-Backend-Isolation"| SANDBOX
     HERMES -->|"Lokaler LLM-Fallback"| LLM
     HERMES -->|"MCP Read-Only (5 Tools)"| HA
+    OPENWEBUI -->|"Chat / Inferenz"| LLM
+    OPENWEBUI -->|"Read-Only GET /live-status"| APPS
+    HA -.->|"Assist Read-Only (ohne CONTROL)"| OPENWEBUI
     MON -->|"Node & PVE API (CA-Pinning)"| PVE1
     MON -->|"Node Exporter"| PVE2
     MON -->|"SNMPv3 authPriv"| NAS
@@ -60,7 +64,7 @@ flowchart LR
 
 > **Hinweis zum Inventory:** `ansible-control` (`192.0.2.40`) steuert alle oben verbundenen LXCs/Hosts über `hosts.ini` und steht selbst bewusst nicht im Inventory. Die beiden Hypervisor (`pve-core`, `pve-ai`) werden ausschließlich read-only per restriktiver `ForceCommand`-Abfrage auf APT-Updates geprüft.
 
-## Die 7 Kernkomponenten (in 5 Modulen)
+## Die 8 Kernkomponenten (in 6 Modulen)
 
 | Modul | Kernkomponenten | Engineering-Highlights |
 |---|---|---|
@@ -69,6 +73,7 @@ flowchart LR
 | **[03-ingress-split-dns/](03-ingress-split-dns/README.md)** | **3. Caddy DNS-01** & **4. Pi-hole Split-DNS** | Let's-Encrypt-TLS per Cloudflare DNS-01 ohne Port-Forwarding, `admin localhost:2019`, `(security_headers)`-Snippet, Vaultwarden `/admin`-Block, `systemd`-Drop-in für Secrets und Pi-hole-v6-Split-DNS mit Conditional-Forwarding-Loop-Warnung. |
 | **[04-observability/](04-observability/README.md)** | **5. Multi-Target Prometheus-Monitoring** | Relabeling für `pve_exporter` (`PVEAuditor` + `privsep=1`-Token-ACLs + Proxmox-CA-Pinning), `snmp_exporter` (SNMPv3 `authPriv`), `node_exporter` mit `nodename`-Labels sowie `alerts.yml.example` inkl. `Watchdog`. |
 | **[05-local-ai-zero-trust-agent/](05-local-ai-zero-trust-agent/README.md)** | **6. Ollama ROCm GPU-Passthrough** & **7. Hermes Zero-Trust-Agent** | Proxmox-VE-8.1+ `dev0:`/`dev1:`-Passthrough (`unprivileged: 1`), `OLLAMA_ORIGINS=""` & `ollama.fw.example`, SSH-Sandbox (`hermes-sandbox.fw.example`), Telegram-`allowed_users`, gepinntes `ha-mcp`, gehärtete `systemd`-Unit & **Read-Only HA-MCP-Allowlist (5 Tools)**. |
+| **[06-readonly-chatbot-live-diagnosis/](06-readonly-chatbot-live-diagnosis/README.md)** | **8. Read-Only Live-Diagnose für lokale KI-Chatbots** | Gekapselter **n8n Read-Only `GET`-Webhook** (`X-Status-Token`, Scope-Gate `family`/`ops`, `fullResponse: true`, Sensor-Allowlist), schlanker **Open-WebUI Inlet-Filter** (`is_global=false`, Fail-Closed, `30 s`-Cache, kein HA-Token) & optionale **`openwebui_rag` HA-Assist-Integration** ohne `CONTROL`-Feature. |
 
 ## Generisches Netzwerk- & IP-Schema (`192.0.2.0/24`)
 
@@ -86,9 +91,9 @@ flowchart LR
 | `192.0.2.53` | `paperless` | Paperless-ngx (DMS & OCR) |
 | `192.0.2.54` | `homepage` | Homepage Dashboard |
 | `192.0.2.55` | `n8n` | n8n Workflow-Automatisierung |
-| `192.0.2.60` | `monitoring` | Prometheus, Grafana & Exporter |
+| `192.0.2.60` | `monitoring` | Prometheus, Grafana, Exporter & Uptime Kuma (`:3001`) |
 | `192.0.2.70` | `ollama` | Ollama LLM-Inferenz-Host (ROCm GPU) |
-| `192.0.2.71` | `openwebui` | Open WebUI Chat-Frontend *(Kontext)* |
+| `192.0.2.71` | `openwebui` | Open WebUI Chat-Frontend & Read-Only Live-Diagnose-Inlet-Filter |
 | `192.0.2.72` | `hermes-agent` | Hermes Agent Gateway |
 | `192.0.2.73` | `hermes-sandbox` | Isoliertes SSH-Ausführungsziel für Hermes |
 
@@ -108,6 +113,9 @@ flowchart LR
 | `05-local-ai-zero-trust-agent/hermes-agent/config.yaml.example` | `/home/hermes/.hermes/config.yaml` | `0600 hermes:hermes` |
 | `05-local-ai-zero-trust-agent/hermes-agent/hermes-sandbox.fw.example` | `/etc/pve/firewall/<ctid>.fw` *(`pve-ai`)* | `0640 root:www-data` |
 | `05-local-ai-zero-trust-agent/ollama/ollama.fw.example` | `/etc/pve/firewall/<ctid>.fw` *(`pve-ai`)* | `0640 root:www-data` |
+| `06-readonly-chatbot-live-diagnosis/n8n/get-readonly-live-status.example.json` | n8n Workflow-Import (`192.0.2.55`) | n8n UI / API |
+| `06-readonly-chatbot-live-diagnosis/openwebui/live_status_inlet_filter.py` | Open WebUI → Admin Panel → Functions (`192.0.2.71`) | `is_global=false` |
+| `06-readonly-chatbot-live-diagnosis/homeassistant/configuration.snippet.yaml.example` | `<HA-CONFIG>/configuration.yaml` *(Auszug)* | `0640 homeassistant` |
 
 ## Architektur-Ausbaustufen (Zielbild)
 
@@ -129,9 +137,9 @@ flowchart LR
 | Quelle → Ziel | `MGMT` (10) | `CORE/APPS` (20) | `IOT/HA` (30) | `AI-INFERENCE` (40) | `AI-SANDBOX` (50) | Internet |
 |---|---|---|---|---|---|---|
 | `MGMT` (10) | Intern | SSH/Scrape | MQTT/Scrape | SSH/Scrape | SSH | Updates |
-| `CORE/APPS` (20) | NFS (`nas`)* | Proxy→App | — | — | — | HTTPS/DNS-01 |
-| `IOT/HA` (30) | — | DNS (`53`) | Intern | — | — | Optional |
-| `AI-INFERENCE` (40) | — | DNS (`53`) / HA-TLS | `8123`/TLS (`hermes`) | Intern (`11434`) | SSH (`22`) | HTTPS (`litellm.example.com`) |
+| `CORE/APPS` (20) | NFS (`nas`)* / Kuma (`3001`) | Proxy→App | HA-API `8123` (n8n RO) | — | — | HTTPS/DNS-01 |
+| `IOT/HA` (30) | — | DNS (`53`) | Intern | Optional: Open WebUI (`8080`/TLS) | — | Optional |
+| `AI-INFERENCE` (40) | — | DNS (`53`) / Caddy-TLS / n8n RO | `8123`/TLS (`hermes`) | Intern (`11434`) | SSH (`22`) | HTTPS (`litellm.example.com`) |
 | `AI-SANDBOX` (50) | **DROP** | nur DNS (`53`) | **DROP** | **DROP** | — | Optional `443`/`80` |
 
 *\*Nur gezielter NFS-Zugriff für Hosts mit gemountetem Storage (z. B. Paperless/Backups), kein Hypervisor-API-Zugriff.*

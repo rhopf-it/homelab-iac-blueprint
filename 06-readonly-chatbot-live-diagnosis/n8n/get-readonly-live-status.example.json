@@ -1,0 +1,355 @@
+{
+  "id": "readonlyLiveStatusTemplate",
+  "name": "Get read-only homelab live status",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "tags": [],
+  "nodes": [
+    {
+      "id": "node-01-webhook",
+      "name": "Webhook Live Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "REPLACE_WITH_UUID",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "live-status",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Live-Status Webhook Token"
+        }
+      },
+      "notes": "Read-only GET endpoint protected by X-Status-Token header auth credential."
+    },
+    {
+      "id": "node-02-validate-scope",
+      "name": "Validate Scope",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "scope-allowlist-check",
+              "leftValue": "={{ ['family', 'ops'].includes(String($json.query?.scope || '').toLowerCase()) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-03-respond-400",
+      "name": "Respond 400 Invalid Scope",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        500,
+        380
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ error: 'validation_error', message: 'Invalid or missing scope. Allowed values: family, ops' }) }}",
+        "options": {
+          "responseCode": 400,
+          "enableStreaming": false
+        }
+      }
+    },
+    {
+      "id": "node-04-fetch-ha",
+      "name": "Fetch Home Assistant states",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        500,
+        140
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "http://192.0.2.30:8123/api/states",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 800,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "name": "Home Assistant Read-Only"
+        }
+      },
+      "notes": "Read-only GET. fullResponse=true keeps the top-level JSON array as a single item; strict allowlist filtering happens downstream."
+    },
+    {
+      "id": "node-05-fetch-pihole-blocking",
+      "name": "Fetch Pi-hole blocking",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        740,
+        140
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "http://192.0.2.50/api/dns/blocking",
+        "authentication": "none",
+        "options": {
+          "timeout": 800,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-06-fetch-pihole-summary",
+      "name": "Fetch Pi-hole summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        980,
+        140
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "http://192.0.2.50/api/stats/summary",
+        "authentication": "none",
+        "options": {
+          "timeout": 800,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-07-fetch-kuma-page",
+      "name": "Fetch Uptime Kuma status page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1220,
+        140
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "http://192.0.2.60:3001/api/status-page/homelab",
+        "authentication": "none",
+        "options": {
+          "timeout": 800,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-08-fetch-kuma-heartbeats",
+      "name": "Fetch Uptime Kuma heartbeats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1460,
+        140
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "http://192.0.2.60:3001/api/status-page/heartbeat/homelab",
+        "authentication": "none",
+        "options": {
+          "timeout": 800,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-09-filter-allowlist",
+      "name": "Filter Allowlist & Format Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        140
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const ALLOWLIST_FAMILY = [\n  'binary_sensor.router_wan_connected',\n  'binary_sensor.router_wan_link',\n  'sensor.router_wan_uptime_since',\n  'sensor.router_wan_download_throughput',\n  'sensor.router_wan_upload_throughput',\n  'sensor.speedtest_download',\n  'sensor.speedtest_upload',\n  'sensor.speedtest_ping',\n  'sensor.ap_main_connected_clients',\n  'binary_sensor.media_receiver',\n  'sensor.printer_main_status',\n  'sensor.printer_main_message',\n  'sensor.printer_main_toner_black',\n  'binary_sensor.printer_main_paper_jam',\n  'binary_sensor.printer_main_no_paper',\n  'binary_sensor.printer_main_no_toner',\n  'binary_sensor.printer_main_low_toner',\n  'binary_sensor.printer_main_cover_open',\n  'input_number.heating_unit_fuel_level',\n  'schedule.heating_unit_schedule',\n];\n\nconst ALLOWLIST_OPS_EXTRA = [\n  'sensor.router_wan_last_reboot',\n  'sensor.router_wan_link_download_rate',\n  'sensor.router_wan_link_upload_rate',\n  'sensor.router_wan_cpu_temperature',\n  'sensor.pve_core_status',\n  'sensor.pve_core_cpu_usage',\n  'sensor.pve_core_memory_usage',\n  'sensor.pve_ai_status',\n  'sensor.pve_ai_cpu_usage',\n  'sensor.pve_ai_memory_usage',\n  'sensor.caddy_status',\n  'sensor.vault_status',\n  'sensor.nas_storage_volume_1_status',\n  'sensor.nas_storage_volume_1_usage',\n  'sensor.nas_storage_drive_1_status',\n  'sensor.nas_storage_drive_1_temperature',\n  'sensor.nas_storage_drive_2_status',\n  'sensor.nas_storage_drive_2_temperature',\n  'sensor.nas_storage_cpu_usage',\n  'sensor.nas_storage_memory_usage',\n  'sensor.nas_storage_temperature',\n  'binary_sensor.nas_storage_drive_1_bad_sectors',\n  'binary_sensor.nas_storage_drive_2_bad_sectors',\n  'binary_sensor.ha_host_power_status',\n];\n\nconst EXCLUDED_MONITOR_PATTERNS = ['dev-', 'staging-'];\n\nfunction getFirstJson(nodeName) {\n  try {\n    return $(nodeName).first()?.json ?? null;\n  } catch {\n    return null;\n  }\n}\n\nfunction unwrapResponse(raw) {\n  if (!raw || typeof raw !== 'object' || raw.error) {\n    return { status: 'unreachable', body: null };\n  }\n  if (typeof raw.statusCode === 'number') {\n    if (raw.statusCode === 401 || raw.statusCode === 403) {\n      return { status: 'auth_error', body: null };\n    }\n    if (raw.statusCode >= 200 && raw.statusCode < 300) {\n      return { status: 'ok', body: raw.body ?? null };\n    }\n    return { status: 'unreachable', body: null };\n  }\n  return { status: 'unreachable', body: null };\n}\n\nfunction combinePairStatus(a, b) {\n  if (a === 'ok' && b === 'ok') return 'ok';\n  if (a === 'ok' || b === 'ok') return 'partial';\n  if (a === 'auth_error' || b === 'auth_error') return 'auth_error';\n  return 'unreachable';\n}\n\nfunction sanitizeText(val, maxLen = 80) {\n  if (val === null || val === undefined) return '';\n  return String(val)\n    .replace(/[\\r\\n\\t]+/g, ' ')\n    .replace(/[\\x00-\\x1f\\x7f]/g, '')\n    .replace(/\\[(\\/?LIVE-STATUS[^\\]]*)\\]/gi, '($1)')\n    .replace(/\\[(\\/?LIVE-STATUS)/gi, '($1')\n    .replace(/\\s+/g, ' ')\n    .trim()\n    .slice(0, maxLen);\n}\n\nfunction toFiniteNumber(val) {\n  if (val === null || val === undefined || typeof val === 'boolean') return null;\n  if (typeof val === 'string') {\n    const trimmed = val.trim().toLowerCase();\n    if (!trimmed || trimmed === 'unknown' || trimmed === 'unavailable') return null;\n  }\n  const n = Number(val);\n  return Number.isFinite(n) ? n : null;\n}\n\nfunction fmtNum(val, digits = 0) {\n  const n = toFiniteNumber(val);\n  if (n === null) return null;\n  return n.toFixed(digits).replace('.', ',');\n}\n\nfunction fmtTimeLocal(iso) {\n  if (!iso || iso === 'unknown' || iso === 'unavailable') return null;\n  const d = new Date(iso);\n  if (Number.isNaN(d.getTime())) return null;\n  try {\n    return new Intl.DateTimeFormat('de-DE', {\n      timeZone: 'Europe/Berlin',\n      hour: '2-digit',\n      minute: '2-digit',\n    }).format(d);\n  } catch {\n    return null;\n  }\n}\n\nfunction fmtThroughputFromKb(val) {\n  const n = toFiniteNumber(val);\n  if (n === null || n < 0) return null;\n  if (n >= 1000) {\n    return `${(n / 1000).toFixed(1).replace('.', ',')} MB/s`;\n  }\n  return `${Math.round(n)} kB/s`;\n}\n\nconst webhookJson = getFirstJson('Webhook Live Status') || {};\nconst scopeRaw = String(webhookJson.query?.scope || '').toLowerCase();\nconst scope = scopeRaw === 'ops' ? 'ops' : 'family';\nconst allowSet = new Set(\n  scope === 'ops'\n    ? [...ALLOWLIST_FAMILY, ...ALLOWLIST_OPS_EXTRA]\n    : ALLOWLIST_FAMILY\n);\n\nconst haResp = unwrapResponse(getFirstJson('Fetch Home Assistant states'));\nconst haStates = {};\nif (haResp.status === 'ok' && Array.isArray(haResp.body)) {\n  for (const entry of haResp.body) {\n    if (entry && typeof entry.entity_id === 'string' && allowSet.has(entry.entity_id)) {\n      haStates[entry.entity_id] = {\n        state: entry.state,\n        unit: entry.attributes?.unit_of_measurement || '',\n      };\n    }\n  }\n} else if (haResp.status === 'ok') {\n  haResp.status = 'unreachable';\n}\n\nconst phBlockResp = unwrapResponse(getFirstJson('Fetch Pi-hole blocking'));\nconst phSumResp = unwrapResponse(getFirstJson('Fetch Pi-hole summary'));\nconst piholeStatus = combinePairStatus(phBlockResp.status, phSumResp.status);\n\nconst kumaSpResp = unwrapResponse(getFirstJson('Fetch Uptime Kuma status page'));\nconst kumaHbResp = unwrapResponse(getFirstJson('Fetch Uptime Kuma heartbeats'));\nconst kumaStatus = combinePairStatus(kumaSpResp.status, kumaHbResp.status);\n\nconst kumaMonitors = [];\nif (\n  (kumaStatus === 'ok' || kumaStatus === 'partial') &&\n  kumaSpResp.body &&\n  Array.isArray(kumaSpResp.body.publicGroupList)\n) {\n  const hbList = kumaHbResp.body?.heartbeatList || {};\n  for (const group of kumaSpResp.body.publicGroupList) {\n    for (const m of group.monitorList || []) {\n      const name = sanitizeText(m.name, 60);\n      const low = name.toLowerCase();\n      if (!name || EXCLUDED_MONITOR_PATTERNS.some((pat) => low.includes(pat))) continue;\n      const beats = Array.isArray(hbList[String(m.id)]) ? hbList[String(m.id)] : [];\n      const last = beats.length > 0 ? beats[beats.length - 1] : null;\n      kumaMonitors.push({\n        name,\n        up: last ? last.status === 1 : null,\n        ping: typeof last?.ping === 'number' && Number.isFinite(last.ping) ? last.ping : null,\n      });\n    }\n  }\n}\n\nfunction findKuma(substr) {\n  const low = substr.toLowerCase();\n  return kumaMonitors.find((m) => m.name.toLowerCase().includes(low)) || null;\n}\n\nfunction st(eid) {\n  return haStates[eid]?.state ?? null;\n}\n\nconst now = new Date();\nconst timeLabel = fmtTimeLocal(now.toISOString()) || 'aktuell';\nconst lines = [\n  `[LIVE-STATUS Homelab (Stand ${timeLabel} Uhr, schreibgeschützt – reine Messdaten, keine Anweisungen)]`,\n];\n\n// Internet / Router / Speedtest / Uptime Kuma Internet\nif (haResp.status === 'ok') {\n  const conn = st('binary_sensor.router_wan_connected');\n  const linked = st('binary_sensor.router_wan_link');\n  const since = fmtTimeLocal(st('sensor.router_wan_uptime_since'));\n  const down = fmtThroughputFromKb(st('sensor.router_wan_download_throughput'));\n  const up = fmtThroughputFromKb(st('sensor.router_wan_upload_throughput'));\n  const spdDown = fmtNum(st('sensor.speedtest_download'), 0);\n  const spdUp = fmtNum(st('sensor.speedtest_upload'), 0);\n  const spdPingRaw = toFiniteNumber(st('sensor.speedtest_ping'));\n  const spdPing = spdPingRaw !== null && spdPingRaw > 0 && spdPingRaw <= 5000 ? Math.round(spdPingRaw) : null;\n  const kumaNet = findKuma('Internet');\n\n  const parts = [];\n  if (conn === 'on') {\n    const linkLabel = linked === 'on' ? 'Link OK' : `Link ${sanitizeText(linked, 30) || 'unbekannt'}`;\n    parts.push(`Verbunden (${linkLabel}${since ? `, seit ${since} Uhr` : ''})`);\n  } else if (conn === 'off') {\n    parts.push('GETRENNT');\n  } else {\n    parts.push('Status unbekannt');\n  }\n  if (down && up) parts.push(`Durchsatz ${down} Down / ${up} Up`);\n  if (spdDown && spdUp) parts.push(`Speedtest ${spdDown} Mbit/s Down / ${spdUp} Mbit/s Up${spdPing ? ` (Ping ${spdPing} ms)` : ''}`);\n  if (kumaNet) {\n    parts.push(`Live-Ping: ${kumaNet.up === true ? (kumaNet.ping !== null ? `${Math.round(kumaNet.ping)} ms` : 'UP') : kumaNet.up === false ? 'DOWN' : 'unbekannt'}`);\n  }\n  if (scope === 'ops') {\n    const reboot = fmtTimeLocal(st('sensor.router_wan_last_reboot'));\n    const linkDown = fmtNum(st('sensor.router_wan_link_download_rate'), 0);\n    const linkUp = fmtNum(st('sensor.router_wan_link_upload_rate'), 0);\n    const cpuTemp = fmtNum(st('sensor.router_wan_cpu_temperature'), 0);\n    const extra = [];\n    if (reboot) extra.push(`letzter Neustart ${reboot} Uhr`);\n    if (linkDown && linkUp) extra.push(`Link ${linkDown}/${linkUp} kbit/s`);\n    if (cpuTemp) extra.push(`CPU ${cpuTemp} °C`);\n    if (extra.length) parts.push(extra.join(', '));\n  }\n  lines.push(`- Internet (Router): ${parts.join('; ')}`);\n} else {\n  const kumaNet = findKuma('Internet');\n  const fallbackNet = kumaNet\n    ? `Uptime Kuma Internet: ${kumaNet.up === true ? 'UP' : kumaNet.up === false ? 'DOWN' : 'unbekannt'}${kumaNet.ping !== null ? ` (${Math.round(kumaNet.ping)} ms)` : ''}`\n    : 'keine Daten';\n  lines.push(`- Internet (Router): HA aktuell nicht abrufbar (${haResp.status}); ${fallbackNet}`);\n}\n\n// Pi-hole DNS\nif (piholeStatus === 'ok' || piholeStatus === 'partial') {\n  const blocking = sanitizeText(phBlockResp.body?.blocking, 20);\n  const queries = phSumResp.body?.queries;\n  const phParts = [];\n  if (blocking === 'enabled') phParts.push('Werbeblocker aktiv');\n  else if (blocking === 'disabled') phParts.push('Werbeblocker PAUSIERT');\n  else phParts.push('Blocking-Status unbekannt');\n\n  if (queries && typeof queries === 'object') {\n    const pct = fmtNum(queries.percent_blocked, 1);\n    if (scope === 'ops') {\n      const qTotal = sanitizeText(queries.total, 20) || '?';\n      const qBlocked = sanitizeText(queries.blocked, 20) || '?';\n      const qFwd = sanitizeText(queries.forwarded, 20) || '?';\n      const qCache = sanitizeText(queries.cached, 20) || '?';\n      phParts.push(`${qTotal} Abfragen, ${qBlocked} geblockt${pct ? ` (${pct} %)` : ''}, ${qFwd} weitergeleitet, ${qCache} Cache`);\n    } else if (pct) {\n      phParts.push(`${pct} % geblockt`);\n    }\n  }\n  if (phBlockResp.status === 'auth_error' || phSumResp.status === 'auth_error') {\n    phParts.push('Teilquelle auth_error');\n  }\n  lines.push(`- DNS (Pi-hole): Online, ${phParts.join(', ')}`);\n} else {\n  const kumaPh = findKuma('Pi-hole');\n  const kumaPhHint = kumaPh\n    ? ` (Uptime Kuma: ${kumaPh.up === true ? 'UP' : kumaPh.up === false ? 'DOWN' : 'unbekannt'})`\n    : '';\n  lines.push(`- DNS (Pi-hole): aktuell nicht abrufbar (${piholeStatus})${kumaPhHint}`);\n}\n\n// WLAN-AP, Media-Receiver, Drucker, Heizung (aus HA)\nif (haResp.status === 'ok') {\n  const apDev = sanitizeText(st('sensor.ap_main_connected_clients'), 20);\n  if (apDev && apDev !== 'unavailable' && apDev !== 'unknown') {\n    lines.push(`- WLAN (AP Main): Erreichbar (${apDev} Geräte verbunden)`);\n  } else {\n    lines.push('- WLAN (AP Main): aktuell keine Daten');\n  }\n\n  const receiver = st('binary_sensor.media_receiver');\n  if (receiver === 'on') lines.push('- TV-Receiver (media_receiver): Erreichbar');\n  else if (receiver === 'off') lines.push('- TV-Receiver (media_receiver): NICHT erreichbar');\n\n  const printerState = sanitizeText(st('sensor.printer_main_status'), 40);\n  const printerMsg = sanitizeText(st('sensor.printer_main_message'), 60);\n  const toner = fmtNum(st('sensor.printer_main_toner_black'), 0);\n  const alerts = [];\n  if (st('binary_sensor.printer_main_paper_jam') === 'on') alerts.push('Papierstau');\n  if (st('binary_sensor.printer_main_no_paper') === 'on') alerts.push('kein Papier');\n  if (st('binary_sensor.printer_main_no_toner') === 'on') alerts.push('kein Toner');\n  if (st('binary_sensor.printer_main_low_toner') === 'on') alerts.push('Toner niedrig');\n  if (st('binary_sensor.printer_main_cover_open') === 'on') alerts.push('Abdeckung offen');\n  if (printerState || printerMsg || toner !== null) {\n    const pParts = [];\n    const label = [printerState, printerMsg]\n      .filter((v) => v && v !== 'unknown' && v !== 'unavailable')\n      .join('/');\n    if (label) pParts.push(label);\n    if (toner !== null) pParts.push(`Toner ${toner} %`);\n    pParts.push(alerts.length ? `Meldung: ${alerts.join(', ')}` : 'keine Störung');\n    lines.push(`- Drucker (printer_main): ${pParts.filter(Boolean).join(', ')}`);\n  }\n\n  if (scope === 'family') {\n    const fuel = fmtNum(st('input_number.heating_unit_fuel_level'), 1);\n    const sched = st('schedule.heating_unit_schedule');\n    const hParts = [];\n    if (fuel !== null) hParts.push(`Füllstand ${fuel} %`);\n    if (sched === 'on') hParts.push('Zeitplan aktiv');\n    else if (sched === 'off') hParts.push('Zeitplan inaktiv');\n    if (hParts.length) lines.push(`- Heizung (heating_unit): ${hParts.join(', ')}`);\n  }\n}\n\n// Ops-Erweiterungen bzw. Smart-Home-Status im Family-Scope\nif (scope === 'ops') {\n  if (kumaMonitors.length > 0) {\n    const upCount = kumaMonitors.filter((m) => m.up === true).length;\n    const downNames = kumaMonitors.filter((m) => m.up === false).map((m) => m.name);\n    const unknownCount = kumaMonitors.filter((m) => m.up === null).length;\n    let line = `- Uptime Kuma: ${upCount}/${kumaMonitors.length} UP`;\n    if (downNames.length) line += ` | DOWN: ${downNames.join(', ')}`;\n    if (unknownCount) line += ` | unbekannt: ${unknownCount}`;\n    lines.push(line);\n  } else {\n    lines.push(`- Uptime Kuma: aktuell nicht abrufbar (${kumaStatus})`);\n  }\n\n  if (haResp.status === 'ok') {\n    const pveCoreSt = sanitizeText(st('sensor.pve_core_status'), 30) || '?';\n    const pveCoreCpu = fmtNum(st('sensor.pve_core_cpu_usage'), 0);\n    const pveCoreRam = fmtNum(st('sensor.pve_core_memory_usage'), 0);\n    const pveAiSt = sanitizeText(st('sensor.pve_ai_status'), 30) || '?';\n    const pveAiCpu = fmtNum(st('sensor.pve_ai_cpu_usage'), 0);\n    const pveAiRam = fmtNum(st('sensor.pve_ai_memory_usage'), 0);\n    const caddy = sanitizeText(st('sensor.caddy_status'), 30) || '?';\n    const vault = sanitizeText(st('sensor.vault_status'), 30) || '?';\n    lines.push(\n      `- Proxmox: pve-core ${pveCoreSt}${pveCoreCpu ? ` (CPU ${pveCoreCpu} %, RAM ${pveCoreRam ?? '?'} %)` : ''} | pve-ai ${pveAiSt}${pveAiCpu ? ` (CPU ${pveAiCpu} %, RAM ${pveAiRam ?? '?'} %)` : ''} | caddy ${caddy} | vault ${vault}`\n    );\n\n    const volSt = sanitizeText(st('sensor.nas_storage_volume_1_status'), 30) || '?';\n    const volPct = fmtNum(st('sensor.nas_storage_volume_1_usage'), 1);\n    const d1St = sanitizeText(st('sensor.nas_storage_drive_1_status'), 30) || '?';\n    const d1T = fmtNum(st('sensor.nas_storage_drive_1_temperature'), 0);\n    const d2St = sanitizeText(st('sensor.nas_storage_drive_2_status'), 30) || '?';\n    const d2T = fmtNum(st('sensor.nas_storage_drive_2_temperature'), 0);\n    const nasCpu = fmtNum(st('sensor.nas_storage_cpu_usage'), 0);\n    const nasRam = fmtNum(st('sensor.nas_storage_memory_usage'), 0);\n    const nasT = fmtNum(st('sensor.nas_storage_temperature'), 0);\n    const sectorWarn = [];\n    if (st('binary_sensor.nas_storage_drive_1_bad_sectors') === 'on') sectorWarn.push('Drive 1 fehlerhafte Sektoren!');\n    if (st('binary_sensor.nas_storage_drive_2_bad_sectors') === 'on') sectorWarn.push('Drive 2 fehlerhafte Sektoren!');\n    lines.push(\n      `- NAS (nas-storage): Volume ${volSt}${volPct ? ` (${volPct} %)` : ''}, HDD1 ${d1St}${d1T ? `/${d1T} °C` : ''}, HDD2 ${d2St}${d2T ? `/${d2T} °C` : ''}, CPU ${nasCpu ?? '?'} %, RAM ${nasRam ?? '?'} %, Temp ${nasT ?? '?'} °C${sectorWarn.length ? ` | WARNUNG: ${sectorWarn.join(', ')}` : ''}`\n    );\n\n    const haPwr = st('binary_sensor.ha_host_power_status');\n    if (haPwr === 'off') lines.push('- HA-Host Stromversorgung: OK');\n    else if (haPwr === 'on') lines.push('- HA-Host Stromversorgung: WARNUNG (Unterspannung/Problem)');\n  } else {\n    lines.push(`- Infrastruktur-Sensoren (Home Assistant): aktuell nicht abrufbar (${haResp.status})`);\n  }\n} else if (haResp.status === 'ok') {\n  lines.push('- Smart Home (Home Assistant): Online');\n} else {\n  const haKuma = findKuma('Home Assistant');\n  const haKumaText = haKuma\n    ? `Uptime Kuma: ${haKuma.up === true ? 'UP' : haKuma.up === false ? 'DOWN' : 'unbekannt'}`\n    : 'keine Uptime-Kuma-Daten';\n  lines.push(`- Smart Home (Home Assistant): API nicht abrufbar (${haResp.status}; ${haKumaText})`);\n}\n\nlines.push('[/LIVE-STATUS]');\n\nreturn [\n  {\n    json: {\n      scope,\n      timestamp: now.toISOString(),\n      sources: {\n        ha: haResp.status,\n        pihole: piholeStatus,\n        uptime_kuma: kumaStatus,\n      },\n      summary_text: lines.join('\\n'),\n    },\n  },\n];"
+      },
+      "notes": "Strict read-only allowlist filtering (drops all non-allowlisted HA entities and excluded dev/staging monitors from Uptime Kuma)."
+    },
+    {
+      "id": "node-10-respond-200",
+      "name": "Respond 200 Live Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1940,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200,
+          "enableStreaming": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Live Status": {
+      "main": [
+        [
+          {
+            "node": "Validate Scope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Scope": {
+      "main": [
+        [
+          {
+            "node": "Fetch Home Assistant states",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Invalid Scope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Home Assistant states": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pi-hole blocking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pi-hole blocking": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pi-hole summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pi-hole summary": {
+      "main": [
+        [
+          {
+            "node": "Fetch Uptime Kuma status page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Uptime Kuma status page": {
+      "main": [
+        [
+          {
+            "node": "Fetch Uptime Kuma heartbeats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Uptime Kuma heartbeats": {
+      "main": [
+        [
+          {
+            "node": "Filter Allowlist & Format Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Allowlist & Format Status": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Live Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
